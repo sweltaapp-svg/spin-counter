@@ -1,0 +1,485 @@
+<title>スピンカウンター</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0d13">
+
+<style>
+  :root {
+    --bg: #0b0d13;
+    --bg2: #0e131c;
+    --surface: #151a24;
+    --surface2: #1c2431;
+    --line: #26303f;
+    --ink: #eaf2ff;
+    --muted: #7c8aa0;
+    --cyan: #27e5ff;
+    --magenta: #ff2e93;
+    --amber: #ffb020;
+    --good: #37e2a0;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+
+  body {
+    background:
+      radial-gradient(120% 80% at 50% -10%, #131a27 0%, var(--bg) 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    overflow-y: auto;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #app {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: max(18px, env(safe-area-inset-top)) 20px max(22px, env(safe-area-inset-bottom));
+    gap: 14px;
+  }
+
+  /* --- Top bar --- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    font-size: 14px;
+  }
+  .brand .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 12px var(--cyan);
+  }
+  .best {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 7px 14px;
+  }
+  .best .lbl { font-size: 11px; letter-spacing: .12em; color: var(--muted); }
+  .best .val {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    font-size: 15px;
+    color: var(--amber);
+  }
+
+  /* --- Stage (center) --- */
+  .stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+  }
+
+  .ring {
+    position: relative;
+    width: min(72vw, 40vh, 320px);
+    aspect-ratio: 1;
+    flex: none;
+    display: grid;
+    place-items: center;
+  }
+  .ring canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .count {
+    position: relative;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    font-size: clamp(60px, 26vw, 130px);
+    line-height: .9;
+    letter-spacing: -.02em;
+    color: var(--ink);
+    text-shadow: 0 0 30px rgba(39,229,255,.25);
+  }
+  .count .unit {
+    display: block;
+    font-family: system-ui, sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: .22em;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+
+  .headline {
+    font-size: clamp(20px, 6vw, 28px);
+    font-weight: 800;
+    letter-spacing: .01em;
+    text-wrap: balance;
+    min-height: 1.2em;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+    max-width: 30ch;
+    text-wrap: balance;
+  }
+
+  /* live telemetry chips */
+  .telemetry {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity .3s;
+  }
+  .telemetry.on { opacity: 1; }
+  .chip {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 8px 12px;
+    min-width: 78px;
+  }
+  .chip .k { font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+  .chip .v {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800; font-size: 17px; margin-top: 2px;
+  }
+
+  /* --- Bottom control --- */
+  .controls { display: flex; flex-direction: column; gap: 12px; }
+
+  .btn {
+    appearance: none;
+    border: none;
+    border-radius: 18px;
+    padding: 20px;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: .04em;
+    font-family: inherit;
+    color: #04121a;
+    background: linear-gradient(180deg, var(--cyan), #12b9d6);
+    box-shadow: 0 10px 30px -8px rgba(39,229,255,.5);
+    transition: transform .1s, filter .15s, opacity .2s;
+  }
+  .btn:active { transform: scale(.97); filter: brightness(1.08); }
+  .btn.secondary {
+    background: var(--surface2);
+    color: var(--ink);
+    box-shadow: none;
+    border: 1px solid var(--line);
+  }
+  .btn[disabled] { opacity: .4; pointer-events: none; }
+
+  .warn {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    background: rgba(255,176,32,.08);
+    border: 1px solid rgba(255,176,32,.28);
+    color: #ffd48a;
+    border-radius: 12px;
+    padding: 11px 13px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .warn b { color: var(--amber); }
+
+  .hidden { display: none !important; }
+
+  /* pulse for flying state */
+  @keyframes livepulse { 0%,100%{opacity:.55} 50%{opacity:1} }
+  .live-flag {
+    display: inline-flex; align-items: center; gap: 7px;
+    color: var(--magenta); font-weight: 800; font-size: 13px; letter-spacing: .12em;
+  }
+  .live-flag .d { width:8px;height:8px;border-radius:50%;background:var(--magenta);
+    box-shadow:0 0 10px var(--magenta); animation: livepulse 1s infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .live-flag .d { animation: none; }
+    .btn { transition: none; }
+  }
+
+  /* result flourish */
+  .result-tag {
+    font-size: 13px; font-weight: 800; letter-spacing: .18em;
+    color: var(--good);
+  }
+  .newbest { color: var(--amber); }
+</style>
+
+<div id="app">
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span>SPIN COUNTER</div>
+    <div class="best">
+      <span class="lbl">BEST</span>
+      <span class="val" id="bestVal">–</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="ring">
+      <canvas id="ring" width="680" height="680"></canvas>
+      <div class="count">
+        <span id="countNum">0.0</span>
+        <span class="unit">ROTATIONS</span>
+      </div>
+    </div>
+    <div class="headline" id="headline">iPhoneを回して投げよう</div>
+    <div class="sub" id="sub">下の「スタート」を押して構え、まっすぐ上へ。空中の回転数を数えます。</div>
+    <div class="telemetry" id="telemetry">
+      <div class="chip"><div class="k">回転速度</div><div class="v"><span id="rpsVal">0</span><small> r/s</small></div></div>
+      <div class="chip"><div class="k">滞空</div><div class="v"><span id="airVal">0.0</span><small> s</small></div></div>
+      <div class="chip"><div class="k">最大G</div><div class="v"><span id="gVal">0.0</span></div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="warn" id="warn">
+      <span>⚠️</span>
+      <span><b>落下注意。</b>布団・芝生など柔らかい場所で、低く優しく。故障のリスクは自己責任です。</span>
+    </div>
+    <button class="btn" id="mainBtn">スタート</button>
+    <button class="btn secondary hidden" id="cancelBtn">やめる</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---- tunables (physics) ----
+  const GRAVITY = 9.81;            // m/s^2
+  const FREEFALL_MS2 = 3.0;        // below this accel magnitude => free fall (thrown)
+  const FREEFALL_SAMPLES = 2;      // consecutive free-fall samples to confirm throw
+  const CATCH_G = 2.2;             // spike (x gravity) => caught
+  const MIN_FLIGHT_MS = 250;       // ignore catch spikes before this
+  const ARM_TIMEOUT_MS = 12000;    // auto-cancel if never thrown
+
+  const CATCH_MS2 = CATCH_G * GRAVITY;
+
+  // ---- state ----
+  const S = { IDLE:'idle', ARMED:'armed', FLYING:'flying', RESULT:'result' };
+  let state = S.IDLE;
+  let listening = false;
+
+  let rotationDeg = 0;
+  let lastMs = 0;
+  let flightStart = 0;
+  let freeFallCount = 0;
+  let peakG = 0;
+  let peakRps = 0;
+  let armTimer = null;
+
+  let best = 0;
+  try { best = parseFloat(localStorage.getItem('spin_best') || '0') || 0; } catch (e) {}
+
+  // ---- dom ----
+  const $ = id => document.getElementById(id);
+  const headline = $('headline'), sub = $('sub'), countNum = $('countNum');
+  const mainBtn = $('mainBtn'), cancelBtn = $('cancelBtn');
+  const telemetry = $('telemetry'), rpsVal = $('rpsVal'), airVal = $('airVal'), gVal = $('gVal');
+  const bestVal = $('bestVal'), warn = $('warn');
+
+  function fmtBest() { bestVal.textContent = best > 0 ? best.toFixed(1) : '–'; }
+  fmtBest();
+
+  // ---- ring gauge ----
+  const cv = $('ring'), ctx = cv.getContext('2d');
+  const R = cv.width, CX = R/2, CY = R/2, RAD = R*0.42;
+  function drawRing(rotations, mode) {
+    ctx.clearRect(0,0,R,R);
+    // track
+    ctx.lineWidth = R*0.055;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#1b2432';
+    ctx.beginPath(); ctx.arc(CX,CY,RAD,0,Math.PI*2); ctx.stroke();
+    // progress = fractional part of current turn, full turns light the whole ring brighter
+    const frac = rotations - Math.floor(rotations);
+    const sweep = (rotations <= 0) ? 0 : (rotations >= 1 ? 1 : frac);
+    const color = mode === 'flying' ? '#ff2e93' : (mode === 'result' ? '#37e2a0' : '#27e5ff');
+    const grad = ctx.createLinearGradient(0,0,R,R);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, mode === 'flying' ? '#27e5ff' : color);
+    ctx.strokeStyle = grad;
+    ctx.shadowColor = color; ctx.shadowBlur = mode==='idle'?0:22;
+    ctx.beginPath();
+    ctx.arc(CX,CY,RAD, -Math.PI/2, -Math.PI/2 + Math.PI*2*sweep);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+  drawRing(0,'idle');
+
+  // ---- UI per state ----
+  function setState(next) {
+    state = next;
+    if (next === S.ARMED) {
+      headline.textContent = '構えて… まっすぐ上へ!';
+      sub.textContent = '手を離した瞬間から計測開始。優しく投げてね。';
+      telemetry.classList.remove('on');
+      countNum.textContent = '0.0';
+      drawRing(0,'idle');
+      mainBtn.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+      warn.classList.add('hidden');
+    } else if (next === S.FLYING) {
+      headline.innerHTML = '<span class="live-flag"><span class="d"></span>計測中</span>';
+      sub.textContent = 'キャッチすると自動で止まります。';
+      telemetry.classList.add('on');
+      cancelBtn.classList.add('hidden');
+    } else if (next === S.RESULT) {
+      cancelBtn.classList.add('hidden');
+      mainBtn.classList.remove('hidden');
+      mainBtn.textContent = 'もう一回';
+      warn.classList.remove('hidden');
+    } else { // IDLE
+      headline.textContent = 'iPhoneを回して投げよう';
+      sub.textContent = '下の「スタート」を押して構え、まっすぐ上へ。空中の回転数を数えます。';
+      telemetry.classList.remove('on');
+      countNum.textContent = '0.0';
+      drawRing(0,'idle');
+      mainBtn.classList.remove('hidden');
+      mainBtn.textContent = 'スタート';
+      cancelBtn.classList.add('hidden');
+      warn.classList.remove('hidden');
+    }
+  }
+
+  // ---- motion handling ----
+  function onMotion(e) {
+    const g = e.accelerationIncludingGravity;
+    const r = e.rotationRate;
+    if (!g) return;
+    const now = e.timeStamp || performance.now();
+    let dt = e.interval || (lastMs ? (now - lastMs)/1000 : 0.016);
+    if (dt <= 0 || dt > 0.5) dt = 0.016;
+    lastMs = now;
+
+    const accMag = Math.hypot(g.x||0, g.y||0, g.z||0);
+    const omega = r ? Math.hypot(r.alpha||0, r.beta||0, r.gamma||0) : 0; // deg/s
+
+    if (state === S.ARMED) {
+      if (accMag < FREEFALL_MS2) {
+        freeFallCount++;
+        if (freeFallCount >= FREEFALL_SAMPLES) startFlight();
+      } else {
+        freeFallCount = 0;
+      }
+    } else if (state === S.FLYING) {
+      rotationDeg += omega * dt;
+      const gForce = accMag / GRAVITY;
+      if (gForce > peakG) peakG = gForce;
+      const rps = omega / 360;
+      if (rps > peakRps) peakRps = rps;
+
+      const rot = rotationDeg / 360;
+      countNum.textContent = rot.toFixed(1);
+      drawRing(rot, 'flying');
+      rpsVal.textContent = rps.toFixed(1);
+      airVal.textContent = ((now - flightStart)/1000).toFixed(1);
+      gVal.textContent = peakG.toFixed(1);
+
+      if (now - flightStart > MIN_FLIGHT_MS && accMag > CATCH_MS2) {
+        finish(now);
+      }
+    }
+  }
+
+  function startFlight() {
+    clearTimeout(armTimer);
+    rotationDeg = 0; peakG = 0; peakRps = 0;
+    flightStart = lastMs;
+    setState(S.FLYING);
+    haptic();
+  }
+
+  function finish(now) {
+    const rot = rotationDeg / 360;
+    setState(S.RESULT);
+    drawRing(rot, 'result');
+    countNum.textContent = rot.toFixed(1);
+    airVal.textContent = ((now - flightStart)/1000).toFixed(1);
+    gVal.textContent = peakG.toFixed(1);
+    rpsVal.textContent = peakRps.toFixed(1);
+    haptic(true);
+
+    const isBest = rot > best && rot >= 0.3;
+    if (isBest) {
+      best = rot;
+      try { localStorage.setItem('spin_best', String(best)); } catch (e) {}
+      fmtBest();
+    }
+    if (rot < 0.3) {
+      headline.textContent = 'ほぼ回らなかったみたい';
+      sub.textContent = 'もう少し勢いよくスピンをかけて再挑戦!';
+    } else if (isBest) {
+      headline.innerHTML = '<span class="result-tag newbest">★ 自己ベスト更新!</span><br>' + rot.toFixed(1) + ' 回転';
+      sub.textContent = 'ナイススピン! さらに上を狙おう。';
+    } else {
+      headline.innerHTML = '<span class="result-tag">キャッチ成功</span><br>' + rot.toFixed(1) + ' 回転';
+      sub.textContent = 'ベストは ' + best.toFixed(1) + ' 回転。更新なるか?';
+    }
+  }
+
+  function haptic(strong) {
+    if (navigator.vibrate) navigator.vibrate(strong ? [30,40,30] : 20);
+  }
+
+  // ---- start / permission ----
+  async function ensurePermission() {
+    const DME = window.DeviceMotionEvent;
+    if (DME && typeof DME.requestPermission === 'function') {
+      try {
+        const res = await DME.requestPermission();
+        return res === 'granted';
+      } catch (e) { return false; }
+    }
+    return true; // non-iOS or already allowed
+  }
+
+  function attachListener() {
+    if (listening) return;
+    window.addEventListener('devicemotion', onMotion, true);
+    listening = true;
+  }
+
+  async function arm() {
+    const ok = await ensurePermission();
+    if (!ok) {
+      headline.textContent = 'センサーを許可してください';
+      sub.textContent = 'Safariの「設定 > モーションと画面の向きのアクセス」を有効にし、ページを再読み込みしてもう一度お試しください。';
+      return;
+    }
+    attachListener();
+    freeFallCount = 0; lastMs = 0;
+    setState(S.ARMED);
+    haptic();
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => {
+      if (state === S.ARMED) { setState(S.IDLE); headline.textContent = '時間切れ — もう一度どうぞ'; }
+    }, ARM_TIMEOUT_MS);
+  }
+
+  mainBtn.addEventListener('click', arm);
+  cancelBtn.addEventListener('click', () => { clearTimeout(armTimer); setState(S.IDLE); });
+
+  setState(S.IDLE);
+})();
+</script>
