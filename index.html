@@ -1,4 +1,4 @@
-<title>スピンカウンター</title>
+<title>モーション・チャレンジ</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -6,531 +6,406 @@
 
 <style>
   :root {
-    --bg: #0b0d13;
-    --bg2: #0e131c;
-    --surface: #151a24;
-    --surface2: #1c2431;
-    --line: #26303f;
-    --ink: #eaf2ff;
-    --muted: #7c8aa0;
-    --cyan: #27e5ff;
-    --magenta: #ff2e93;
-    --amber: #ffb020;
-    --good: #37e2a0;
+    --bg: #0b0d13; --surface: #151a24; --surface2: #1c2431;
+    --line: #26303f; --ink: #eaf2ff; --muted: #7c8aa0;
+    --cyan: #27e5ff; --magenta: #ff2e93; --amber: #ffb020;
+    --good: #37e2a0; --violet: #a98bff;
   }
-
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; min-height: 100%; }
-
   body {
-    background:
-      radial-gradient(120% 80% at 50% -10%, #131a27 0%, var(--bg) 60%),
-      var(--bg);
+    background: radial-gradient(120% 80% at 50% -10%, #131a27 0%, var(--bg) 60%), var(--bg);
     color: var(--ink);
     font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", sans-serif;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
-    overflow-y: auto;
-    user-select: none;
-    -webkit-user-select: none;
+    overflow-x: hidden; overflow-y: auto;
+    user-select: none; -webkit-user-select: none;
   }
-
   #app {
-    min-height: 100dvh;
-    display: flex;
-    flex-direction: column;
+    min-height: 100dvh; display: flex; flex-direction: column;
     padding: max(18px, env(safe-area-inset-top)) 20px max(22px, env(safe-area-inset-bottom));
     gap: 14px;
   }
 
-  /* --- Top bar --- */
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font-weight: 800;
-    letter-spacing: .06em;
-    font-size: 14px;
-  }
-  .brand .dot {
-    width: 10px; height: 10px; border-radius: 50%;
-    background: var(--cyan);
-    box-shadow: 0 0 12px var(--cyan);
-  }
-  .best {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 7px 14px;
-  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; letter-spacing: .05em; font-size: 14px; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
+  .best { display: flex; align-items: baseline; gap: 7px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; }
   .best .lbl { font-size: 11px; letter-spacing: .12em; color: var(--muted); }
-  .best .val {
-    font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    font-size: 15px;
-    color: var(--amber);
-  }
+  .best .val { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 15px; color: var(--amber); }
+  .best.hidden { display: none; }
 
-  /* --- Stage (center) --- */
-  .stage {
-    flex: 1 1 auto;
-    min-height: 0;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    text-align: center;
-  }
+  /* screens */
+  .screen { flex: 1 1 auto; min-height: 0; display: none; flex-direction: column; gap: 14px; }
+  .screen.active { display: flex; }
 
-  .ring {
-    position: relative;
-    width: min(72vw, 40vh, 320px);
-    aspect-ratio: 1;
-    flex: none;
-    display: grid;
-    place-items: center;
+  /* home */
+  .home-stage { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+  .home-title { font-size: clamp(24px, 7vw, 34px); font-weight: 800; text-wrap: balance; line-height: 1.15; }
+  .home-title small { display: block; color: var(--muted); font-size: 14px; font-weight: 600; margin-top: 8px; letter-spacing: .02em; }
+  .cards { display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    text-align: left; appearance: none; font-family: inherit; color: var(--ink); cursor: pointer;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px 18px; display: flex; align-items: center; gap: 16px;
+    transition: transform .1s, border-color .15s;
   }
-  .ring canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .card:active { transform: scale(.98); }
+  .card .ic { width: 52px; height: 52px; flex: none; border-radius: 14px; display: grid; place-items: center; font-size: 26px; }
+  .card.hang .ic { background: rgba(39,229,255,.12); border: 1px solid rgba(39,229,255,.3); }
+  .card.angle .ic { background: rgba(169,139,255,.12); border: 1px solid rgba(169,139,255,.3); }
+  .card .tx h3 { margin: 0 0 4px; font-size: 18px; font-weight: 800; }
+  .card .tx p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .card .arw { margin-left: auto; color: var(--muted); font-size: 20px; }
 
-  .count {
-    position: relative;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-    font-size: clamp(60px, 26vw, 130px);
-    line-height: .9;
-    letter-spacing: -.02em;
-    color: var(--ink);
-    text-shadow: 0 0 30px rgba(39,229,255,.25);
-  }
-  .count .unit {
-    display: block;
-    font-family: system-ui, sans-serif;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: .22em;
-    color: var(--muted);
-    margin-top: 10px;
-  }
+  /* generic stage (game screens) */
+  .stage { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+  .gauge { position: relative; width: min(74vw, 42vh, 330px); aspect-ratio: 1; flex: none; display: grid; place-items: center; }
+  .gauge canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
-  .headline {
-    font-size: clamp(20px, 6vw, 28px);
-    font-weight: 800;
-    letter-spacing: .01em;
-    text-wrap: balance;
-    min-height: 1.2em;
+  .big {
+    position: relative; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-variant-numeric: tabular-nums; font-weight: 700;
+    font-size: clamp(52px, 22vw, 118px); line-height: .9; letter-spacing: -.02em;
+    text-shadow: 0 0 30px rgba(39,229,255,.22);
   }
-  .sub {
-    color: var(--muted);
-    font-size: 14px;
-    line-height: 1.6;
-    max-width: 30ch;
-    text-wrap: balance;
-  }
+  .big .unit { display: block; font-family: system-ui, sans-serif; font-size: 14px; font-weight: 700; letter-spacing: .2em; color: var(--muted); margin-top: 10px; }
 
-  /* live telemetry chips */
-  .telemetry {
-    display: flex;
-    gap: 10px;
-    justify-content: center;
-    opacity: 0;
-    transition: opacity .3s;
-  }
+  .headline { font-size: clamp(19px, 5.5vw, 26px); font-weight: 800; text-wrap: balance; min-height: 1.2em; }
+  .sub { color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 32ch; text-wrap: balance; }
+
+  .telemetry { display: flex; gap: 10px; justify-content: center; opacity: 0; transition: opacity .3s; }
   .telemetry.on { opacity: 1; }
-  .chip {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 8px 12px;
-    min-width: 78px;
-  }
+  .chip { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; min-width: 82px; }
   .chip .k { font-size: 10px; letter-spacing: .1em; color: var(--muted); }
-  .chip .v {
-    font-variant-numeric: tabular-nums;
-    font-weight: 800; font-size: 17px; margin-top: 2px;
-  }
+  .chip .v { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17px; margin-top: 2px; }
 
-  /* --- Bottom control --- */
-  .controls { display: flex; flex-direction: column; gap: 12px; }
-
-  .btn {
-    appearance: none;
-    border: none;
-    border-radius: 18px;
-    padding: 20px;
-    font-size: 18px;
-    font-weight: 800;
-    letter-spacing: .04em;
-    font-family: inherit;
-    color: #04121a;
-    background: linear-gradient(180deg, var(--cyan), #12b9d6);
-    box-shadow: 0 10px 30px -8px rgba(39,229,255,.5);
-    transition: transform .1s, filter .15s, opacity .2s;
-  }
+  .controls { display: flex; flex-direction: column; gap: 10px; }
+  .btn { appearance: none; border: none; border-radius: 18px; padding: 19px; font-size: 18px; font-weight: 800; letter-spacing: .04em; font-family: inherit; color: #04121a; background: linear-gradient(180deg, var(--cyan), #12b9d6); box-shadow: 0 10px 30px -8px rgba(39,229,255,.5); transition: transform .1s, filter .15s; }
+  .btn.violet { background: linear-gradient(180deg, var(--violet), #7e5fe0); color: #0a0616; box-shadow: 0 10px 30px -8px rgba(169,139,255,.5); }
   .btn:active { transform: scale(.97); filter: brightness(1.08); }
-  .btn.secondary {
-    background: var(--surface2);
-    color: var(--ink);
-    box-shadow: none;
-    border: 1px solid var(--line);
-  }
+  .btn.secondary { background: var(--surface2); color: var(--ink); box-shadow: none; border: 1px solid var(--line); }
   .btn[disabled] { opacity: .4; pointer-events: none; }
 
-  .warn {
-    display: flex;
-    gap: 9px;
-    align-items: flex-start;
-    background: rgba(255,176,32,.08);
-    border: 1px solid rgba(255,176,32,.28);
-    color: #ffd48a;
-    border-radius: 12px;
-    padding: 11px 13px;
-    font-size: 12px;
-    line-height: 1.5;
-  }
+  .warn { display: flex; gap: 9px; align-items: flex-start; background: rgba(255,176,32,.08); border: 1px solid rgba(255,176,32,.28); color: #ffd48a; border-radius: 12px; padding: 11px 13px; font-size: 12px; line-height: 1.5; }
   .warn b { color: var(--amber); }
+  .dbg { text-align: center; font-family: ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: .03em; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dbg span { color: var(--cyan); }
 
   .hidden { display: none !important; }
-
-  .dbg {
-    text-align: center;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 12px;
-    letter-spacing: .03em;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .dbg #dbgTxt { color: var(--cyan); }
-
-  /* pulse for flying state */
-  @keyframes livepulse { 0%,100%{opacity:.55} 50%{opacity:1} }
-  .live-flag {
-    display: inline-flex; align-items: center; gap: 7px;
-    color: var(--magenta); font-weight: 800; font-size: 13px; letter-spacing: .12em;
-  }
-  .live-flag .d { width:8px;height:8px;border-radius:50%;background:var(--magenta);
-    box-shadow:0 0 10px var(--magenta); animation: livepulse 1s infinite; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .live-flag .d { animation: none; }
-    .btn { transition: none; }
-  }
-
-  /* result flourish */
-  .result-tag {
-    font-size: 13px; font-weight: 800; letter-spacing: .18em;
-    color: var(--good);
-  }
+  .live-flag { display: inline-flex; align-items: center; gap: 7px; color: var(--magenta); font-weight: 800; font-size: 13px; letter-spacing: .12em; }
+  .live-flag .d { width: 8px; height: 8px; border-radius: 50%; background: var(--magenta); box-shadow: 0 0 10px var(--magenta); animation: livepulse 1s infinite; }
+  @keyframes livepulse { 0%,100%{opacity:.5} 50%{opacity:1} }
+  .result-tag { font-size: 13px; font-weight: 800; letter-spacing: .16em; color: var(--good); }
   .newbest { color: var(--amber); }
+  @media (prefers-reduced-motion: reduce) { .live-flag .d { animation: none; } .btn, .card { transition: none; } }
 </style>
 
 <div id="app">
   <div class="topbar">
-    <div class="brand"><span class="dot"></span>SPIN COUNTER</div>
-    <div class="best">
-      <span class="lbl">BEST</span>
-      <span class="val" id="bestVal">–</span>
-    </div>
+    <div class="brand"><span class="dot"></span>MOTION CHALLENGE</div>
+    <div class="best hidden" id="bestBox"><span class="lbl" id="bestLbl">BEST</span><span class="val" id="bestVal">–</span></div>
   </div>
 
-  <div class="stage">
-    <div class="ring">
-      <canvas id="ring" width="680" height="680"></canvas>
-      <div class="count">
-        <span id="countNum">0.0</span>
-        <span class="unit">ROTATIONS</span>
+  <!-- HOME -->
+  <div class="screen active" id="scr-home">
+    <div class="home-stage">
+      <div class="home-title">どっちで遊ぶ？<small>iPhoneのセンサーで competing する2モード</small></div>
+      <div class="cards">
+        <button class="card hang" id="goHang">
+          <div class="ic">🚀</div>
+          <div class="tx"><h3>滞空時間アタック</h3><p>まっすぐ上に投げて、空中にいた時間を競う。到達高さも表示。</p></div>
+          <div class="arw">›</div>
+        </button>
+        <button class="card angle" id="goAngle">
+          <div class="ic">📐</div>
+          <div class="tx"><h3>角度チャレンジ</h3><p>お題の角度にiPhoneを傾けてピタッと静止。誤差が少ないほど高得点。</p></div>
+          <div class="arw">›</div>
+        </button>
       </div>
     </div>
-    <div class="headline" id="headline">iPhoneを回して投げよう</div>
-    <div class="sub" id="sub">下の「スタート」を押して構え、まっすぐ上へ。空中の回転数を数えます。</div>
-    <div class="telemetry" id="telemetry">
-      <div class="chip"><div class="k">回転速度</div><div class="v"><span id="rpsVal">0</span><small> r/s</small></div></div>
-      <div class="chip"><div class="k">滞空</div><div class="v"><span id="airVal">0.0</span><small> s</small></div></div>
-      <div class="chip"><div class="k">最大G</div><div class="v"><span id="gVal">0.0</span></div></div>
+    <div class="warn" id="homeWarn"><span>⚠️</span><span><b>投げるモードは落下注意。</b>布団・芝生など柔らかい場所で、低く優しく。故障は自己責任です。</span></div>
+  </div>
+
+  <!-- HANG TIME -->
+  <div class="screen" id="scr-hang">
+    <div class="stage">
+      <div class="gauge"><canvas id="hangRing" width="680" height="680"></canvas>
+        <div class="big"><span id="hangNum">0.00</span><span class="unit">SECONDS</span></div>
+      </div>
+      <div class="headline" id="hangHead">構えて… まっすぐ上へ!</div>
+      <div class="sub" id="hangSub">手を離した瞬間から計測。回転はかけずに、上へポンと。</div>
+      <div class="telemetry" id="hangTel">
+        <div class="chip"><div class="k">滞空</div><div class="v"><span id="hangAir">0.00</span><small> s</small></div></div>
+        <div class="chip"><div class="k">推定高さ</div><div class="v"><span id="hangH">0</span><small> cm</small></div></div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="dbg">センサー <span id="hangDbg">–</span></div>
+      <button class="btn secondary" id="hangBack">← モード選択にもどる</button>
     </div>
   </div>
 
-  <div class="controls">
-    <div class="warn" id="warn">
-      <span>⚠️</span>
-      <span><b>落下注意。</b>布団・芝生など柔らかい場所で、低く優しく。故障のリスクは自己責任です。</span>
+  <!-- ANGLE -->
+  <div class="screen" id="scr-angle">
+    <div class="stage">
+      <div class="gauge"><canvas id="angleDial" width="680" height="680"></canvas>
+        <div class="big" style="font-size:clamp(40px,16vw,84px)"><span id="angleNow">0</span><span class="unit" id="angleUnit">現在の角度 °</span></div>
+      </div>
+      <div class="headline" id="angleHead">お題: <span style="color:var(--violet)" id="angleTarget">–</span>° に傾けて</div>
+      <div class="sub" id="angleSub">平ら=0°／垂直=90°。その角度で約1秒キープすると自動判定。</div>
     </div>
-    <div class="dbg">センサー <span id="dbgTxt">スタートで開始</span></div>
-    <button class="btn" id="mainBtn">スタート</button>
-    <button class="btn secondary hidden" id="cancelBtn">やめる</button>
+    <div class="controls">
+      <div class="dbg">傾き <span id="angleDbg">–</span></div>
+      <button class="btn violet hidden" id="angleRetry">次のお題へ</button>
+      <button class="btn secondary" id="angleBack">← モード選択にもどる</button>
+    </div>
   </div>
 </div>
 
 <script>
 (() => {
   'use strict';
-
-  // ---- tunables (physics) ----
-  const GRAVITY = 9.81;            // m/s^2
-  // throw detection: EITHER near-weightless (gentle toss) OR clearly spinning.
-  // A fast spin creates centripetal G, so free-fall alone misses hard throws.
-  const FREEFALL_MS2 = 4.5;        // accel magnitude below this => free fall
-  const SPIN_START_DPS = 450;      // omega above this => a spin has begun
-  // catch detection: a big G spike OR the spin suddenly collapses.
-  const CATCH_G = 2.0;
-  const CATCH_MS2 = CATCH_G * GRAVITY;
-  const CATCH_SPIN_DPS = 150;      // spin fell this low => caught / landed
-  const CATCH_SAMPLES = 2;         // sustained low-spin samples to confirm catch
-  const MIN_FLIGHT_MS = 300;       // ignore catch before this
-  const MAX_FLIGHT_MS = 6000;      // safety auto-stop
-  const ARM_TIMEOUT_MS = 12000;    // auto-cancel if never thrown
-  const DEADBAND_DPS = 18;         // ignore gyro noise below this (cleaner count)
-
-  // ---- state ----
-  const S = { IDLE:'idle', ARMED:'armed', FLYING:'flying', RESULT:'result' };
-  let state = S.IDLE;
-  let listening = false;
-
-  let rotAx = [0, 0, 0];   // net signed rotation per axis: [alpha(平), beta(縦), gamma(横)] deg
-  let lastMs = 0;
-  let flightStart = 0;
-  let catchCount = 0;
-  let peakG = 0;
-  let peakRps = 0;
-  let armTimer = null;
-
-  // live values (updated on every motion event, rendered by rAF)
-  let liveRps = 0, liveG = 1, liveOmega = 0;
-
-  let best = 0;
-  try { best = parseFloat(localStorage.getItem('spin_best') || '0') || 0; } catch (e) {}
-
-  // ---- dom ----
   const $ = id => document.getElementById(id);
-  const headline = $('headline'), sub = $('sub'), countNum = $('countNum');
-  const mainBtn = $('mainBtn'), cancelBtn = $('cancelBtn');
-  const telemetry = $('telemetry'), rpsVal = $('rpsVal'), airVal = $('airVal'), gVal = $('gVal');
-  const bestVal = $('bestVal'), warn = $('warn');
-  const dbgTxt = $('dbgTxt');
+  const G = 9.81;
+  const RAD = Math.PI / 180;
 
-  function fmtBest() { bestVal.textContent = best > 0 ? best.toFixed(1) : '–'; }
-  fmtBest();
+  // ---------- shared sensor plumbing ----------
+  let mode = 'home';          // 'home' | 'hang' | 'angle'
+  let listening = false;
+  let lastMs = 0;
 
-  // ---- ring gauge ----
-  const cv = $('ring'), ctx = cv.getContext('2d');
-  const R = cv.width, CX = R/2, CY = R/2, RAD = R*0.42;
-  function drawRing(rotations, mode) {
-    ctx.clearRect(0,0,R,R);
-    // track
-    ctx.lineWidth = R*0.055;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#1b2432';
-    ctx.beginPath(); ctx.arc(CX,CY,RAD,0,Math.PI*2); ctx.stroke();
-    // progress = fractional part of current turn, full turns light the whole ring brighter
-    const frac = rotations - Math.floor(rotations);
-    const sweep = (rotations <= 0) ? 0 : (rotations >= 1 ? 1 : frac);
-    const color = mode === 'flying' ? '#ff2e93' : (mode === 'result' ? '#37e2a0' : '#27e5ff');
-    const grad = ctx.createLinearGradient(0,0,R,R);
-    grad.addColorStop(0, color);
-    grad.addColorStop(1, mode === 'flying' ? '#27e5ff' : color);
-    ctx.strokeStyle = grad;
-    ctx.shadowColor = color; ctx.shadowBlur = mode==='idle'?0:22;
-    ctx.beginPath();
-    ctx.arc(CX,CY,RAD, -Math.PI/2, -Math.PI/2 + Math.PI*2*sweep);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-  drawRing(0,'idle');
-
-  // ---- UI per state ----
-  function setState(next) {
-    state = next;
-    if (next === S.ARMED) {
-      headline.textContent = '構えて… まっすぐ上へ!';
-      sub.textContent = '手を離した瞬間から計測開始。優しく投げてね。';
-      telemetry.classList.remove('on');
-      countNum.textContent = '0.0';
-      drawRing(0,'idle');
-      mainBtn.classList.add('hidden');
-      cancelBtn.classList.remove('hidden');
-      warn.classList.add('hidden');
-    } else if (next === S.FLYING) {
-      headline.innerHTML = '<span class="live-flag"><span class="d"></span>計測中</span>';
-      sub.textContent = 'キャッチすると自動で止まります。';
-      telemetry.classList.add('on');
-      cancelBtn.classList.add('hidden');
-    } else if (next === S.RESULT) {
-      cancelBtn.classList.add('hidden');
-      mainBtn.classList.remove('hidden');
-      mainBtn.textContent = 'もう一回';
-      warn.classList.remove('hidden');
-    } else { // IDLE
-      headline.textContent = 'iPhoneを回して投げよう';
-      sub.textContent = '下の「スタート」を押して構え、まっすぐ上へ。空中の回転数を数えます。';
-      telemetry.classList.remove('on');
-      countNum.textContent = '0.0';
-      drawRing(0,'idle');
-      mainBtn.classList.remove('hidden');
-      mainBtn.textContent = 'スタート';
-      cancelBtn.classList.add('hidden');
-      warn.classList.remove('hidden');
-    }
-  }
-
-  // ---- dominant-axis auto-lock: integrate each axis (signed), report the biggest ----
-  const AXIS_LABEL = ['平', '縦', '横']; // alpha(Z)=flat spin, beta(X)=vertical flip, gamma(Y)=barrel
-  function domIndex() {
-    const a = Math.abs(rotAx[0]), b = Math.abs(rotAx[1]), c = Math.abs(rotAx[2]);
-    if (a >= b && a >= c) return 0;
-    return b >= c ? 1 : 2;
-  }
-  function domDeg() { return Math.abs(rotAx[domIndex()]); }
-
-  // ---- motion handling ----
-  function onMotion(e) {
-    const g = e.accelerationIncludingGravity;
-    const r = e.rotationRate;
-    if (!g) return;
-    const now = e.timeStamp || performance.now();
-    let dt = e.interval || (lastMs ? (now - lastMs)/1000 : 0.016);
-    if (dt <= 0 || dt > 0.5) dt = 0.016;
-    lastMs = now;
-
-    const accMag = Math.hypot(g.x||0, g.y||0, g.z||0);
-    const omega = r ? Math.hypot(r.alpha||0, r.beta||0, r.gamma||0) : 0; // deg/s
-
-    liveOmega = omega;
-    liveRps = omega / 360;
-    liveG = accMag / GRAVITY;
-
-    if (state === S.ARMED) {
-      // thrown if it goes near-weightless (gentle toss) OR starts spinning fast
-      if (accMag < FREEFALL_MS2 || omega > SPIN_START_DPS) startFlight(now);
-    } else if (state === S.FLYING) {
-      // integrate each axis separately with a deadband; back-and-forth wobble nets to ~0
-      const rates = r ? [r.alpha||0, r.beta||0, r.gamma||0] : [0, 0, 0];
-      for (let i = 0; i < 3; i++) {
-        if (Math.abs(rates[i]) > DEADBAND_DPS) rotAx[i] += rates[i] * dt;
-      }
-      if (liveG > peakG) peakG = liveG;
-      if (liveRps > peakRps) peakRps = liveRps;
-
-      const air = now - flightStart;
-      if (air > MIN_FLIGHT_MS) {
-        if (accMag > CATCH_MS2) { finish(now); return; }      // sharp catch spike
-        if (omega < CATCH_SPIN_DPS) {                          // spin collapsed
-          if (++catchCount >= CATCH_SAMPLES) { finish(now); return; }
-        } else { catchCount = 0; }
-      }
-      if (air > MAX_FLIGHT_MS) finish(now);                    // safety auto-stop
-    }
-  }
-
-  function startFlight(now) {
-    clearTimeout(armTimer);
-    rotAx[0] = rotAx[1] = rotAx[2] = 0; peakG = 0; peakRps = 0; catchCount = 0;
-    flightStart = now || lastMs;
-    setState(S.FLYING);
-    haptic();
-  }
-
-  function finish(now) {
-    const rot = domDeg() / 360;
-    const ax = AXIS_LABEL[domIndex()];
-    setState(S.RESULT);
-    drawRing(rot, 'result');
-    countNum.textContent = rot.toFixed(1);
-    airVal.textContent = ((now - flightStart)/1000).toFixed(1);
-    gVal.textContent = peakG.toFixed(1);
-    rpsVal.textContent = peakRps.toFixed(1);
-    haptic(true);
-
-    const isBest = rot > best && rot >= 0.3;
-    if (isBest) {
-      best = rot;
-      try { localStorage.setItem('spin_best', String(best)); } catch (e) {}
-      fmtBest();
-    }
-    if (rot < 0.3) {
-      headline.textContent = 'ほぼ回らなかったみたい';
-      sub.textContent = 'もう少し勢いよくスピンをかけて再挑戦!';
-    } else if (isBest) {
-      headline.innerHTML = '<span class="result-tag newbest">★ 自己ベスト更新!</span><br>' + rot.toFixed(1) + ' 回転';
-      sub.textContent = ax + '回転で計測。ナイススピン! さらに上を狙おう。';
-    } else {
-      headline.innerHTML = '<span class="result-tag">キャッチ成功</span><br>' + rot.toFixed(1) + ' 回転';
-      sub.textContent = ax + '回転で計測。ベストは ' + best.toFixed(1) + ' 回転。';
-    }
-  }
-
-  function haptic(strong) {
-    if (navigator.vibrate) navigator.vibrate(strong ? [30,40,30] : 20);
-  }
-
-  // ---- start / permission ----
   async function ensurePermission() {
     const DME = window.DeviceMotionEvent;
     if (DME && typeof DME.requestPermission === 'function') {
-      try {
-        const res = await DME.requestPermission();
-        return res === 'granted';
-      } catch (e) { return false; }
+      try { return (await DME.requestPermission()) === 'granted'; } catch (e) { return false; }
     }
-    return true; // non-iOS or already allowed
+    return true;
   }
-
-  function attachListener() {
+  function attach() {
     if (listening) return;
     window.addEventListener('devicemotion', onMotion, true);
     listening = true;
   }
+  function haptic(strong) { if (navigator.vibrate) navigator.vibrate(strong ? [30,40,30] : 20); }
 
-  async function arm() {
-    const ok = await ensurePermission();
-    if (!ok) {
-      headline.textContent = 'センサーを許可してください';
-      sub.textContent = 'Safariの「設定 > モーションと画面の向きのアクセス」を有効にし、ページを再読み込みしてもう一度お試しください。';
-      return;
-    }
-    attachListener();
-    catchCount = 0; lastMs = 0;
-    setState(S.ARMED);
-    haptic();
-    clearTimeout(armTimer);
-    armTimer = setTimeout(() => {
-      if (state === S.ARMED) { setState(S.IDLE); headline.textContent = '時間切れ — もう一度どうぞ'; }
-    }, ARM_TIMEOUT_MS);
+  function onMotion(e) {
+    const g = e.accelerationIncludingGravity;
+    if (!g) return;
+    const now = e.timeStamp || performance.now();
+    let dt = e.interval || (lastMs ? (now - lastMs) / 1000 : 0.016);
+    if (dt <= 0 || dt > 0.5) dt = 0.016;
+    lastMs = now;
+    if (mode === 'hang') hangMotion(g, now);
+    else if (mode === 'angle') angleMotion(g, now);
   }
 
-  mainBtn.addEventListener('click', arm);
-  cancelBtn.addEventListener('click', () => { clearTimeout(armTimer); setState(S.IDLE); });
+  // screen router
+  function show(scr) {
+    ['home','hang','angle'].forEach(s => $('scr-' + s).classList.toggle('active', s === scr));
+    mode = scr;
+  }
+  function setBest(label, text) {
+    if (label == null) { $('bestBox').classList.add('hidden'); return; }
+    $('bestBox').classList.remove('hidden'); $('bestLbl').textContent = label; $('bestVal').textContent = text;
+  }
+  function load(k) { try { return parseFloat(localStorage.getItem(k) || '0') || 0; } catch (e) { return 0; } }
+  function save(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
 
-  // ---- render loop (decoupled from sensor events so fast spins aren't throttled) ----
-  function frame() {
-    if (state === S.FLYING) {
-      const rot = domDeg() / 360;
-      countNum.textContent = rot.toFixed(1);
-      drawRing(rot, 'flying');
-      rpsVal.textContent = liveRps.toFixed(1);
-      const air = (lastMs - flightStart) / 1000;
-      airVal.textContent = (air > 0 ? air : 0).toFixed(1);
-      gVal.textContent = peakG.toFixed(1);
+  // =========================================================
+  //  MODE 1 — HANG TIME
+  // =========================================================
+  const FF_MS2 = 3.5;          // below this => free fall (airborne)
+  const HANG_CATCH_G = 1.6;    // spike => caught
+  const HANG_CATCH_MS2 = HANG_CATCH_G * G;
+  const HANG_MIN_MS = 120;     // shorter than this = a bump, ignore
+  const HANG_MAX_MS = 4000;
+
+  let hangState = 'ready';     // ready | flying | result
+  let tThrow = 0, hangLiveG = 1, hangBest = 0;
+
+  const hangRing = $('hangRing'), hctx = hangRing.getContext('2d');
+
+  function hangMotion(g, now) {
+    const acc = Math.hypot(g.x||0, g.y||0, g.z||0);
+    hangLiveG = acc / G;
+    if (hangState === 'ready') {
+      if (acc < FF_MS2) { hangState = 'flying'; tThrow = now; haptic(); }
+    } else if (hangState === 'flying') {
+      const air = now - tThrow;
+      if (air > HANG_MIN_MS && acc > HANG_CATCH_MS2) hangFinish(air);
+      else if (air > HANG_MAX_MS) hangFinish(air);
     }
-    if (dbgTxt) {
-      let s = liveRps.toFixed(1) + ' r/s  ·  ' + Math.round(liveOmega) + '°/s  ·  ' + liveG.toFixed(1) + ' G';
-      if (state === S.FLYING) s += '  ·  軸' + AXIS_LABEL[domIndex()];
-      dbgTxt.textContent = s;
+  }
+  function hangFinish(airMs) {
+    const t = airMs / 1000;
+    hangState = 'result';
+    if (t < HANG_MIN_MS / 1000) { hangReady('うまく飛ばなかったみたい'); return; }
+    const height = G * t * t / 8;                 // apex height (m)
+    const cm = Math.round(height * 100);
+    $('hangNum').textContent = t.toFixed(2);
+    $('hangAir').textContent = t.toFixed(2);
+    $('hangH').textContent = cm;
+    $('hangTel').classList.add('on');
+    drawHangRing(t, 'result');
+    haptic(true);
+    const isBest = t > hangBest;
+    if (isBest) { hangBest = t; save('hang_best', hangBest); setBest('滞空ベスト', hangBest.toFixed(2) + 's'); }
+    $('hangHead').innerHTML = isBest
+      ? '<span class="result-tag newbest">★ 自己ベスト!</span><br>' + t.toFixed(2) + ' 秒 滞空'
+      : '<span class="result-tag">キャッチ!</span><br>' + t.toFixed(2) + ' 秒 滞空';
+    $('hangSub').textContent = '到達高さ 約' + cm + 'cm。ベストは ' + hangBest.toFixed(2) + '秒。もう一度投げてね。';
+  }
+  function hangReady(msg) {
+    hangState = 'ready';
+    $('hangNum').textContent = '0.00';
+    $('hangTel').classList.remove('on');
+    drawHangRing(0, 'idle');
+    $('hangHead').innerHTML = msg ? msg : '<span class="live-flag"><span class="d"></span>投げてOK</span>';
+    $('hangSub').textContent = '手を離した瞬間から計測。回転はかけずに、上へポンと。';
+  }
+  function drawHangRing(t, m) {
+    const R = hangRing.width, cx = R/2, cy = R/2, rad = R*0.42;
+    hctx.clearRect(0,0,R,R);
+    hctx.lineWidth = R*0.055; hctx.lineCap = 'round';
+    hctx.strokeStyle = '#1b2432';
+    hctx.beginPath(); hctx.arc(cx,cy,rad,0,Math.PI*2); hctx.stroke();
+    const frac = Math.min(1, t / 2);              // 2s fills the ring
+    const color = m === 'result' ? '#37e2a0' : '#27e5ff';
+    hctx.strokeStyle = color; hctx.shadowColor = color; hctx.shadowBlur = m === 'idle' ? 0 : 22;
+    hctx.beginPath(); hctx.arc(cx,cy,rad, -Math.PI/2, -Math.PI/2 + Math.PI*2*frac); hctx.stroke();
+    hctx.shadowBlur = 0;
+  }
+
+  // =========================================================
+  //  MODE 2 — ANGLE CHALLENGE
+  // =========================================================
+  const LOCK_MS = 1000;        // hold within band this long to commit
+  const LOCK_BAND = 3;         // degrees of allowed wobble while holding
+  let angleTarget = 45, angleLive = 0, angleBest = 0;
+  let angleState = 'play';     // play | done
+  let lockCenter = 0, lockStart = 0;
+
+  const angleDial = $('angleDial'), actx = angleDial.getContext('2d');
+
+  function newTarget() {
+    angleTarget = 10 + Math.floor(Math.random() * 71);   // 10..80
+    angleState = 'play';
+    lockStart = 0; lockCenter = 999;
+    $('angleTarget').textContent = angleTarget;
+    $('angleUnit').textContent = '現在の角度 °';
+    $('angleHead').innerHTML = 'お題: <span style="color:var(--violet)">' + angleTarget + '</span>° に傾けて';
+    $('angleSub').textContent = '平ら=0°／垂直=90°。その角度で約1秒キープすると自動判定。';
+    $('angleRetry').classList.add('hidden');
+  }
+  function angleMotion(g, now) {
+    const mag = Math.hypot(g.x||0, g.y||0, g.z||0) || 1;
+    angleLive = Math.acos(Math.min(1, Math.abs((g.z||0)) / mag)) / RAD;  // 0=flat, 90=upright
+    if (angleState !== 'play') return;
+    if (Math.abs(angleLive - lockCenter) <= LOCK_BAND) {
+      if (now - lockStart >= LOCK_MS) angleCommit();
+    } else { lockCenter = angleLive; lockStart = now; }
+  }
+  function angleCommit() {
+    angleState = 'done';
+    const err = Math.abs(angleLive - angleTarget);
+    const pts = Math.max(0, Math.round(100 - err * 10));
+    $('angleNow').textContent = Math.round(angleLive);
+    $('angleUnit').textContent = pts + ' 点';
+    haptic(true);
+    const isBest = pts > angleBest;
+    if (isBest) { angleBest = pts; save('angle_best', angleBest); setBest('角度ベスト', angleBest + '点'); }
+    const grade = err <= 1.5 ? 'パーフェクト!' : err <= 4 ? 'ナイス!' : err <= 8 ? 'おしい!' : 'また挑戦!';
+    $('angleHead').innerHTML = '<span class="result-tag' + (isBest ? ' newbest' : '') + '">' + grade + '</span><br>'
+      + pts + ' 点（お題 ' + angleTarget + '° / 実測 ' + Math.round(angleLive) + '°）';
+    $('angleSub').textContent = '誤差 ' + err.toFixed(1) + '°。ベストは ' + angleBest + '点。';
+    $('angleRetry').classList.remove('hidden');
+  }
+  function drawDial(live, target, holding, holdFrac) {
+    const R = angleDial.width, cx = R/2, cy = R*0.72, len = R*0.4;
+    actx.clearRect(0,0,R,R);
+    // guide arc 0..90 (0 = pointing right, 90 = pointing up)
+    actx.lineWidth = R*0.02; actx.strokeStyle = '#1b2432'; actx.lineCap = 'round';
+    actx.beginPath(); actx.arc(cx, cy, len*1.06, -Math.PI/2, 0); actx.stroke();
+    // tick labels
+    actx.fillStyle = '#55627a'; actx.font = '600 ' + (R*0.035) + 'px ui-monospace, monospace';
+    actx.textAlign = 'center';
+    [0,30,45,60,90].forEach(a => {
+      const ang = -a * RAD;
+      const tx = cx + Math.cos(ang) * len*1.22, ty = cy + Math.sin(ang) * len*1.22;
+      actx.fillText(a + '°', tx, ty + 4);
+    });
+    // target needle (ghost, violet)
+    drawNeedle(cx, cy, target, len, '#a98bff', R*0.018, true);
+    // live needle
+    const col = holding ? '#37e2a0' : '#27e5ff';
+    drawNeedle(cx, cy, live, len, col, R*0.03, false);
+    // hold progress ring around pivot
+    if (holding && holdFrac > 0) {
+      actx.lineWidth = R*0.02; actx.strokeStyle = '#37e2a0'; actx.shadowColor = '#37e2a0'; actx.shadowBlur = 14;
+      actx.beginPath(); actx.arc(cx, cy, R*0.075, -Math.PI/2, -Math.PI/2 + Math.PI*2*holdFrac); actx.stroke();
+      actx.shadowBlur = 0;
+    }
+    actx.fillStyle = col; actx.beginPath(); actx.arc(cx, cy, R*0.028, 0, Math.PI*2); actx.fill();
+  }
+  function drawNeedle(cx, cy, deg, len, color, w, dashed) {
+    const ang = -deg * RAD;                       // 0°=right, 90°=up
+    const x = cx + Math.cos(ang) * len, y = cy + Math.sin(ang) * len;
+    actx.save();
+    actx.lineWidth = w; actx.lineCap = 'round'; actx.strokeStyle = color;
+    if (dashed) actx.setLineDash([R2(len)*0.05, R2(len)*0.05]);
+    if (!dashed) { actx.shadowColor = color; actx.shadowBlur = 16; }
+    actx.beginPath(); actx.moveTo(cx, cy); actx.lineTo(x, y); actx.stroke();
+    actx.restore();
+  }
+  function R2(v){ return v; }
+
+  // =========================================================
+  //  RENDER LOOP
+  // =========================================================
+  function frame(now) {
+    if (mode === 'hang') {
+      $('hangDbg').textContent = hangLiveG.toFixed(2) + ' G' + (hangState === 'flying' ? ' · 計測中…' : '');
+    } else if (mode === 'angle') {
+      const holding = angleState === 'play' && Math.abs(angleLive - lockCenter) <= LOCK_BAND;
+      const holdFrac = holding && lockStart ? Math.min(1, (performance.now() - lockStart) / LOCK_MS) : 0;
+      if (angleState === 'play') { $('angleNow').textContent = Math.round(angleLive); }
+      drawDial(angleLive, angleTarget, holding, holdFrac);
+      $('angleDbg').textContent = angleLive.toFixed(1) + '° · お題 ' + angleTarget + '°';
     }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
-  setState(S.IDLE);
+  // =========================================================
+  //  NAVIGATION
+  // =========================================================
+  hangBest = load('hang_best'); angleBest = load('angle_best');
+
+  async function enterHang() {
+    if (!(await ensurePermission())) return permFail();
+    attach(); lastMs = 0;
+    setBest('滞空ベスト', hangBest > 0 ? hangBest.toFixed(2) + 's' : '–');
+    show('hang'); hangReady(); haptic();
+  }
+  async function enterAngle() {
+    if (!(await ensurePermission())) return permFail();
+    attach(); lastMs = 0;
+    setBest('角度ベスト', angleBest > 0 ? angleBest + '点' : '–');
+    show('angle'); newTarget(); haptic();
+  }
+  function permFail() {
+    alert('モーションセンサーの使用が許可されませんでした。Safariで開き、「許可」を選んでください。');
+  }
+  function goHome() { setBest(null); show('home'); }
+
+  $('goHang').addEventListener('click', enterHang);
+  $('goAngle').addEventListener('click', enterAngle);
+  $('hangBack').addEventListener('click', goHome);
+  $('angleBack').addEventListener('click', goHome);
+  $('angleRetry').addEventListener('click', newTarget);
+
+  drawHangRing(0, 'idle');
+  show('home');
 })();
 </script>
