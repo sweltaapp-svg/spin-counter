@@ -203,6 +203,16 @@
 
   .hidden { display: none !important; }
 
+  .dbg {
+    text-align: center;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    letter-spacing: .03em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .dbg #dbgTxt { color: var(--cyan); }
+
   /* pulse for flying state */
   @keyframes livepulse { 0%,100%{opacity:.55} 50%{opacity:1} }
   .live-flag {
@@ -256,6 +266,7 @@
       <span>⚠️</span>
       <span><b>落下注意。</b>布団・芝生など柔らかい場所で、低く優しく。故障のリスクは自己責任です。</span>
     </div>
+    <div class="dbg">センサー <span id="dbgTxt">スタートで開始</span></div>
     <button class="btn" id="mainBtn">スタート</button>
     <button class="btn secondary hidden" id="cancelBtn">やめる</button>
   </div>
@@ -267,13 +278,19 @@
 
   // ---- tunables (physics) ----
   const GRAVITY = 9.81;            // m/s^2
-  const FREEFALL_MS2 = 3.0;        // below this accel magnitude => free fall (thrown)
-  const FREEFALL_SAMPLES = 2;      // consecutive free-fall samples to confirm throw
-  const CATCH_G = 2.2;             // spike (x gravity) => caught
-  const MIN_FLIGHT_MS = 250;       // ignore catch spikes before this
-  const ARM_TIMEOUT_MS = 12000;    // auto-cancel if never thrown
-
+  // throw detection: EITHER near-weightless (gentle toss) OR clearly spinning.
+  // A fast spin creates centripetal G, so free-fall alone misses hard throws.
+  const FREEFALL_MS2 = 4.5;        // accel magnitude below this => free fall
+  const SPIN_START_DPS = 450;      // omega above this => a spin has begun
+  // catch detection: a big G spike OR the spin suddenly collapses.
+  const CATCH_G = 2.0;
   const CATCH_MS2 = CATCH_G * GRAVITY;
+  const CATCH_SPIN_DPS = 150;      // spin fell this low => caught / landed
+  const CATCH_SAMPLES = 2;         // sustained low-spin samples to confirm catch
+  const MIN_FLIGHT_MS = 300;       // ignore catch before this
+  const MAX_FLIGHT_MS = 6000;      // safety auto-stop
+  const ARM_TIMEOUT_MS = 12000;    // auto-cancel if never thrown
+  const DEADBAND_DPS = 18;         // ignore gyro noise below this (cleaner count)
 
   // ---- state ----
   const S = { IDLE:'idle', ARMED:'armed', FLYING:'flying', RESULT:'result' };
@@ -283,10 +300,13 @@
   let rotationDeg = 0;
   let lastMs = 0;
   let flightStart = 0;
-  let freeFallCount = 0;
+  let catchCount = 0;
   let peakG = 0;
   let peakRps = 0;
   let armTimer = null;
+
+  // live values (updated on every motion event, rendered by rAF)
+  let liveRps = 0, liveG = 1, liveOmega = 0;
 
   let best = 0;
   try { best = parseFloat(localStorage.getItem('spin_best') || '0') || 0; } catch (e) {}
@@ -297,6 +317,7 @@
   const mainBtn = $('mainBtn'), cancelBtn = $('cancelBtn');
   const telemetry = $('telemetry'), rpsVal = $('rpsVal'), airVal = $('airVal'), gVal = $('gVal');
   const bestVal = $('bestVal'), warn = $('warn');
+  const dbgTxt = $('dbgTxt');
 
   function fmtBest() { bestVal.textContent = best > 0 ? best.toFixed(1) : '–'; }
   fmtBest();
@@ -375,37 +396,33 @@
     const accMag = Math.hypot(g.x||0, g.y||0, g.z||0);
     const omega = r ? Math.hypot(r.alpha||0, r.beta||0, r.gamma||0) : 0; // deg/s
 
+    liveOmega = omega;
+    liveRps = omega / 360;
+    liveG = accMag / GRAVITY;
+
     if (state === S.ARMED) {
-      if (accMag < FREEFALL_MS2) {
-        freeFallCount++;
-        if (freeFallCount >= FREEFALL_SAMPLES) startFlight();
-      } else {
-        freeFallCount = 0;
-      }
+      // thrown if it goes near-weightless (gentle toss) OR starts spinning fast
+      if (accMag < FREEFALL_MS2 || omega > SPIN_START_DPS) startFlight(now);
     } else if (state === S.FLYING) {
-      rotationDeg += omega * dt;
-      const gForce = accMag / GRAVITY;
-      if (gForce > peakG) peakG = gForce;
-      const rps = omega / 360;
-      if (rps > peakRps) peakRps = rps;
+      if (omega > DEADBAND_DPS) rotationDeg += omega * dt;   // deadband kills drift
+      if (liveG > peakG) peakG = liveG;
+      if (liveRps > peakRps) peakRps = liveRps;
 
-      const rot = rotationDeg / 360;
-      countNum.textContent = rot.toFixed(1);
-      drawRing(rot, 'flying');
-      rpsVal.textContent = rps.toFixed(1);
-      airVal.textContent = ((now - flightStart)/1000).toFixed(1);
-      gVal.textContent = peakG.toFixed(1);
-
-      if (now - flightStart > MIN_FLIGHT_MS && accMag > CATCH_MS2) {
-        finish(now);
+      const air = now - flightStart;
+      if (air > MIN_FLIGHT_MS) {
+        if (accMag > CATCH_MS2) { finish(now); return; }      // sharp catch spike
+        if (omega < CATCH_SPIN_DPS) {                          // spin collapsed
+          if (++catchCount >= CATCH_SAMPLES) { finish(now); return; }
+        } else { catchCount = 0; }
       }
+      if (air > MAX_FLIGHT_MS) finish(now);                    // safety auto-stop
     }
   }
 
-  function startFlight() {
+  function startFlight(now) {
     clearTimeout(armTimer);
-    rotationDeg = 0; peakG = 0; peakRps = 0;
-    flightStart = lastMs;
+    rotationDeg = 0; peakG = 0; peakRps = 0; catchCount = 0;
+    flightStart = now || lastMs;
     setState(S.FLYING);
     haptic();
   }
@@ -468,7 +485,7 @@
       return;
     }
     attachListener();
-    freeFallCount = 0; lastMs = 0;
+    catchCount = 0; lastMs = 0;
     setState(S.ARMED);
     haptic();
     clearTimeout(armTimer);
@@ -479,6 +496,23 @@
 
   mainBtn.addEventListener('click', arm);
   cancelBtn.addEventListener('click', () => { clearTimeout(armTimer); setState(S.IDLE); });
+
+  // ---- render loop (decoupled from sensor events so fast spins aren't throttled) ----
+  function frame() {
+    if (state === S.FLYING) {
+      const rot = rotationDeg / 360;
+      countNum.textContent = rot.toFixed(1);
+      drawRing(rot, 'flying');
+      rpsVal.textContent = liveRps.toFixed(1);
+      const air = (lastMs - flightStart) / 1000;
+      airVal.textContent = (air > 0 ? air : 0).toFixed(1);
+      gVal.textContent = peakG.toFixed(1);
+    }
+    if (dbgTxt) dbgTxt.textContent =
+      liveRps.toFixed(1) + ' r/s  ·  ' + Math.round(liveOmega) + '°/s  ·  ' + liveG.toFixed(1) + ' G';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
 
   setState(S.IDLE);
 })();
