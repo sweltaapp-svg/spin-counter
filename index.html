@@ -297,7 +297,7 @@
   let state = S.IDLE;
   let listening = false;
 
-  let rotationDeg = 0;
+  let rotAx = [0, 0, 0];   // net signed rotation per axis: [alpha(平), beta(縦), gamma(横)] deg
   let lastMs = 0;
   let flightStart = 0;
   let catchCount = 0;
@@ -383,6 +383,15 @@
     }
   }
 
+  // ---- dominant-axis auto-lock: integrate each axis (signed), report the biggest ----
+  const AXIS_LABEL = ['平', '縦', '横']; // alpha(Z)=flat spin, beta(X)=vertical flip, gamma(Y)=barrel
+  function domIndex() {
+    const a = Math.abs(rotAx[0]), b = Math.abs(rotAx[1]), c = Math.abs(rotAx[2]);
+    if (a >= b && a >= c) return 0;
+    return b >= c ? 1 : 2;
+  }
+  function domDeg() { return Math.abs(rotAx[domIndex()]); }
+
   // ---- motion handling ----
   function onMotion(e) {
     const g = e.accelerationIncludingGravity;
@@ -404,7 +413,11 @@
       // thrown if it goes near-weightless (gentle toss) OR starts spinning fast
       if (accMag < FREEFALL_MS2 || omega > SPIN_START_DPS) startFlight(now);
     } else if (state === S.FLYING) {
-      if (omega > DEADBAND_DPS) rotationDeg += omega * dt;   // deadband kills drift
+      // integrate each axis separately with a deadband; back-and-forth wobble nets to ~0
+      const rates = r ? [r.alpha||0, r.beta||0, r.gamma||0] : [0, 0, 0];
+      for (let i = 0; i < 3; i++) {
+        if (Math.abs(rates[i]) > DEADBAND_DPS) rotAx[i] += rates[i] * dt;
+      }
       if (liveG > peakG) peakG = liveG;
       if (liveRps > peakRps) peakRps = liveRps;
 
@@ -421,14 +434,15 @@
 
   function startFlight(now) {
     clearTimeout(armTimer);
-    rotationDeg = 0; peakG = 0; peakRps = 0; catchCount = 0;
+    rotAx[0] = rotAx[1] = rotAx[2] = 0; peakG = 0; peakRps = 0; catchCount = 0;
     flightStart = now || lastMs;
     setState(S.FLYING);
     haptic();
   }
 
   function finish(now) {
-    const rot = rotationDeg / 360;
+    const rot = domDeg() / 360;
+    const ax = AXIS_LABEL[domIndex()];
     setState(S.RESULT);
     drawRing(rot, 'result');
     countNum.textContent = rot.toFixed(1);
@@ -448,10 +462,10 @@
       sub.textContent = 'もう少し勢いよくスピンをかけて再挑戦!';
     } else if (isBest) {
       headline.innerHTML = '<span class="result-tag newbest">★ 自己ベスト更新!</span><br>' + rot.toFixed(1) + ' 回転';
-      sub.textContent = 'ナイススピン! さらに上を狙おう。';
+      sub.textContent = ax + '回転で計測。ナイススピン! さらに上を狙おう。';
     } else {
       headline.innerHTML = '<span class="result-tag">キャッチ成功</span><br>' + rot.toFixed(1) + ' 回転';
-      sub.textContent = 'ベストは ' + best.toFixed(1) + ' 回転。更新なるか?';
+      sub.textContent = ax + '回転で計測。ベストは ' + best.toFixed(1) + ' 回転。';
     }
   }
 
@@ -500,7 +514,7 @@
   // ---- render loop (decoupled from sensor events so fast spins aren't throttled) ----
   function frame() {
     if (state === S.FLYING) {
-      const rot = rotationDeg / 360;
+      const rot = domDeg() / 360;
       countNum.textContent = rot.toFixed(1);
       drawRing(rot, 'flying');
       rpsVal.textContent = liveRps.toFixed(1);
@@ -508,8 +522,11 @@
       airVal.textContent = (air > 0 ? air : 0).toFixed(1);
       gVal.textContent = peakG.toFixed(1);
     }
-    if (dbgTxt) dbgTxt.textContent =
-      liveRps.toFixed(1) + ' r/s  ·  ' + Math.round(liveOmega) + '°/s  ·  ' + liveG.toFixed(1) + ' G';
+    if (dbgTxt) {
+      let s = liveRps.toFixed(1) + ' r/s  ·  ' + Math.round(liveOmega) + '°/s  ·  ' + liveG.toFixed(1) + ' G';
+      if (state === S.FLYING) s += '  ·  軸' + AXIS_LABEL[domIndex()];
+      dbgTxt.textContent = s;
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
