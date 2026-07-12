@@ -134,13 +134,10 @@
         <div class="big"><span id="hangNum">0.00</span><span class="unit">SECONDS</span></div>
       </div>
       <div class="headline" id="hangHead">構えて… まっすぐ上へ!</div>
-      <div class="sub" id="hangSub">手を離した瞬間から計測。回転はかけずに、上へポンと。</div>
-      <div class="telemetry" id="hangTel">
-        <div class="chip"><div class="k">滞空</div><div class="v"><span id="hangAir">0.00</span><small> s</small></div></div>
-        <div class="chip"><div class="k">推定高さ</div><div class="v"><span id="hangH">0</span><small> cm</small></div></div>
-      </div>
+      <div class="sub" id="hangSub">下に振りかぶってから投げてOK。手を離した瞬間から計測します。</div>
     </div>
     <div class="controls">
+      <button class="btn hidden" id="hangAgain">もう一度投げる</button>
       <div class="dbg">センサー <span id="hangDbg">–</span></div>
       <button class="btn secondary" id="hangBack">← モード選択にもどる</button>
     </div>
@@ -215,14 +212,20 @@
   // =========================================================
   //  MODE 1 — HANG TIME
   // =========================================================
-  const FF_MS2 = 3.5;          // below this => free fall (airborne)
-  const HANG_CATCH_G = 1.6;    // spike => caught
-  const HANG_CATCH_MS2 = HANG_CATCH_G * G;
-  const HANG_MIN_MS = 120;     // shorter than this = a bump, ignore
-  const HANG_MAX_MS = 4000;
+  // A real throw = an upward launch spike, THEN sustained free fall.
+  // Gating on the launch spike first means the downward "wind-up" dip
+  // (which happens BEFORE the push) can never trigger the timer.
+  const LAUNCH_MS2 = 1.3 * G;   // upward push spike that arms the release detector
+  const FF_MS2 = 4.0;           // below this => weightless (free fall / airborne)
+  const FF_CONFIRM = 3;         // consecutive free-fall samples to confirm release
+  const LAUNCH_TIMEOUT = 1600;  // if no release after a spike, disarm
+  const HANG_CATCH_MS2 = 1.7 * G;
+  const HANG_MIN_MS = 200;      // shorter than this = a bump, ignore
+  const HANG_MAX_MS = 5000;
 
-  let hangState = 'ready';     // ready | flying | result
-  let tThrow = 0, hangLiveG = 1, hangBest = 0;
+  let hangState = 'ready';      // ready | armed | flying | result
+  let tThrow = 0, tLaunch = 0, ffStart = 0, ffCount = 0;
+  let hangLiveG = 1, hangBest = 0;
 
   const hangRing = $('hangRing'), hctx = hangRing.getContext('2d');
 
@@ -230,39 +233,46 @@
     const acc = Math.hypot(g.x||0, g.y||0, g.z||0);
     hangLiveG = acc / G;
     if (hangState === 'ready') {
-      if (acc < FF_MS2) { hangState = 'flying'; tThrow = now; haptic(); }
+      // wait for the upward launch (this ignores the downward wind-up dip,
+      // because the dip is LOW-g and happens before the push spike)
+      if (acc > LAUNCH_MS2) { hangState = 'armed'; tLaunch = now; ffCount = 0; }
+    } else if (hangState === 'armed') {
+      if (acc < FF_MS2) {                          // release: going weightless
+        if (ffCount === 0) ffStart = now;
+        if (++ffCount >= FF_CONFIRM) { hangState = 'flying'; tThrow = ffStart; haptic(); }
+      } else {
+        ffCount = 0;
+        if (now - tLaunch > LAUNCH_TIMEOUT) hangState = 'ready';   // false alarm, disarm
+      }
     } else if (hangState === 'flying') {
       const air = now - tThrow;
       if (air > HANG_MIN_MS && acc > HANG_CATCH_MS2) hangFinish(air);
-      else if (air > HANG_MAX_MS) hangFinish(air);
+      else if (air > HANG_MAX_MS) hangReady('計測タイムアウト。もう一度どうぞ');
     }
   }
   function hangFinish(airMs) {
     const t = airMs / 1000;
-    hangState = 'result';
     if (t < HANG_MIN_MS / 1000) { hangReady('うまく飛ばなかったみたい'); return; }
-    const height = G * t * t / 8;                 // apex height (m)
-    const cm = Math.round(height * 100);
+    hangState = 'result';
     $('hangNum').textContent = t.toFixed(2);
-    $('hangAir').textContent = t.toFixed(2);
-    $('hangH').textContent = cm;
-    $('hangTel').classList.add('on');
     drawHangRing(t, 'result');
     haptic(true);
     const isBest = t > hangBest;
     if (isBest) { hangBest = t; save('hang_best', hangBest); setBest('滞空ベスト', hangBest.toFixed(2) + 's'); }
     $('hangHead').innerHTML = isBest
       ? '<span class="result-tag newbest">★ 自己ベスト!</span><br>' + t.toFixed(2) + ' 秒 滞空'
-      : '<span class="result-tag">キャッチ!</span><br>' + t.toFixed(2) + ' 秒 滞空';
-    $('hangSub').textContent = '到達高さ 約' + cm + 'cm。ベストは ' + hangBest.toFixed(2) + '秒。もう一度投げてね。';
+      : '<span class="result-tag">ナイスキャッチ!</span><br>' + t.toFixed(2) + ' 秒 滞空';
+    $('hangSub').textContent = 'ベストは ' + hangBest.toFixed(2) + '秒。「もう一度投げる」で連続チャレンジ。';
+    $('hangAgain').classList.remove('hidden');
   }
   function hangReady(msg) {
     hangState = 'ready';
+    ffCount = 0;
     $('hangNum').textContent = '0.00';
-    $('hangTel').classList.remove('on');
     drawHangRing(0, 'idle');
+    $('hangAgain').classList.add('hidden');
     $('hangHead').innerHTML = msg ? msg : '<span class="live-flag"><span class="d"></span>投げてOK</span>';
-    $('hangSub').textContent = '手を離した瞬間から計測。回転はかけずに、上へポンと。';
+    $('hangSub').textContent = '下に振りかぶってから投げてOK。手を離した瞬間から計測します。';
   }
   function drawHangRing(t, m) {
     const R = hangRing.width, cx = R/2, cy = R/2, rad = R*0.42;
@@ -365,7 +375,8 @@
   // =========================================================
   function frame(now) {
     if (mode === 'hang') {
-      $('hangDbg').textContent = hangLiveG.toFixed(2) + ' G' + (hangState === 'flying' ? ' · 計測中…' : '');
+      const lbl = { ready: '待機中', armed: '構え検知', flying: '計測中…', result: '結果' }[hangState] || '';
+      $('hangDbg').textContent = hangLiveG.toFixed(2) + ' G · ' + lbl;
     } else if (mode === 'angle') {
       const holding = angleState === 'play' && Math.abs(angleLive - lockCenter) <= LOCK_BAND;
       const holdFrac = holding && lockStart ? Math.min(1, (performance.now() - lockStart) / LOCK_MS) : 0;
@@ -401,6 +412,7 @@
 
   $('goHang').addEventListener('click', enterHang);
   $('goAngle').addEventListener('click', enterAngle);
+  $('hangAgain').addEventListener('click', () => hangReady());
   $('hangBack').addEventListener('click', goHome);
   $('angleBack').addEventListener('click', goHome);
   $('angleRetry').addEventListener('click', newTarget);
