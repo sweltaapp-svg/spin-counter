@@ -189,7 +189,7 @@
   function onMotion(e) {
     const g = e.accelerationIncludingGravity;
     if (!g) return;
-    const now = e.timeStamp || performance.now();
+    const now = performance.now();               // monotonic ms clock (reliable timing)
     let dt = e.interval || (lastMs ? (now - lastMs) / 1000 : 0.016);
     if (dt <= 0 || dt > 0.5) dt = 0.016;
     lastMs = now;
@@ -210,53 +210,71 @@
   function save(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
 
   // =========================================================
-  //  MODE 1 — HANG TIME
+  //  MODE 1 — HANG TIME  (free-fall-window method)
   // =========================================================
-  // A real throw = an upward launch spike, THEN sustained free fall.
-  // Gating on the launch spike first means the downward "wind-up" dip
-  // (which happens BEFORE the push) can never trigger the timer.
-  const LAUNCH_MS2 = 1.3 * G;   // upward push spike that arms the release detector
-  const FF_MS2 = 4.0;           // below this => weightless (free fall / airborne)
-  const FF_CONFIRM = 3;         // consecutive free-fall samples to confirm release
+  // The phone is weightless for the WHOLE flight, so hang time =
+  // the continuous span where |acc| stays near 0. We time from the
+  // moment weightlessness begins (release) to the moment it ends (catch),
+  // which is independent of how hard the catch is.
+  // A launch-spike gate first, so the downward wind-up dip can't trigger it.
+  const LAUNCH_MS2 = 1.25 * G;  // upward push spike that arms the release detector
+  const FF_MS2 = 3.5;           // below => weightless (in free fall)
+  const FF_CONFIRM = 2;         // samples to confirm release
+  const FF_EXIT_MS2 = 5.0;      // above => left free fall (caught)
+  const EXIT_CONFIRM = 2;       // samples to confirm catch
   const LAUNCH_TIMEOUT = 1600;  // if no release after a spike, disarm
-  const HANG_CATCH_MS2 = 1.7 * G;
-  const HANG_MIN_MS = 200;      // shorter than this = a bump, ignore
+  const HANG_MIN_MS = 150;      // shorter free-fall span = a blip, ignore
   const HANG_MAX_MS = 5000;
 
   let hangState = 'ready';      // ready | armed | flying | result
   let tThrow = 0, tLaunch = 0, ffStart = 0, ffCount = 0;
-  let hangLiveG = 1, hangBest = 0;
+  let exitStart = 0, exitCount = 0, flightMinG = 9, flightMaxG = 0;
+  let hangLiveG = 1, hangBest = 0, hangDiag = '';
 
   const hangRing = $('hangRing'), hctx = hangRing.getContext('2d');
 
   function hangMotion(g, now) {
     const acc = Math.hypot(g.x||0, g.y||0, g.z||0);
-    hangLiveG = acc / G;
+    const gf = acc / G;
+    hangLiveG = gf;
     if (hangState === 'ready') {
-      // wait for the upward launch (this ignores the downward wind-up dip,
-      // because the dip is LOW-g and happens before the push spike)
+      // wait for the upward launch (ignores the downward wind-up dip, which is
+      // LOW-g and happens BEFORE the push spike)
       if (acc > LAUNCH_MS2) { hangState = 'armed'; tLaunch = now; ffCount = 0; }
     } else if (hangState === 'armed') {
       if (acc < FF_MS2) {                          // release: going weightless
         if (ffCount === 0) ffStart = now;
-        if (++ffCount >= FF_CONFIRM) { hangState = 'flying'; tThrow = ffStart; haptic(); }
+        if (++ffCount >= FF_CONFIRM) {
+          hangState = 'flying'; tThrow = ffStart;
+          exitCount = 0; flightMinG = gf; flightMaxG = gf; haptic();
+        }
       } else {
         ffCount = 0;
         if (now - tLaunch > LAUNCH_TIMEOUT) hangState = 'ready';   // false alarm, disarm
       }
     } else if (hangState === 'flying') {
-      const air = now - tThrow;
-      if (air > HANG_MIN_MS && acc > HANG_CATCH_MS2) hangFinish(air);
-      else if (air > HANG_MAX_MS) hangReady('計測タイムアウト。もう一度どうぞ');
+      if (gf < flightMinG) flightMinG = gf;
+      if (gf > flightMaxG) flightMaxG = gf;
+      if (acc > FF_EXIT_MS2) {                      // leaving weightlessness = caught
+        if (exitCount === 0) exitStart = now;
+        if (++exitCount >= EXIT_CONFIRM) {
+          const air = exitStart - tThrow;
+          if (air > HANG_MIN_MS) hangFinish(air);
+          else exitCount = 0;                       // too-early blip, keep flying
+        }
+      } else {
+        exitCount = 0;
+      }
+      if (now - tThrow > HANG_MAX_MS) hangReady('計測タイムアウト。もう一度どうぞ');
     }
   }
   function hangFinish(airMs) {
     const t = airMs / 1000;
-    if (t < HANG_MIN_MS / 1000) { hangReady('うまく飛ばなかったみたい'); return; }
     hangState = 'result';
     $('hangNum').textContent = t.toFixed(2);
     drawHangRing(t, 'result');
     haptic(true);
+    hangDiag = '空中G min' + flightMinG.toFixed(1) + '〜max' + flightMaxG.toFixed(1) + ' · ' + t.toFixed(2) + 's';
     const isBest = t > hangBest;
     if (isBest) { hangBest = t; save('hang_best', hangBest); setBest('滞空ベスト', hangBest.toFixed(2) + 's'); }
     $('hangHead').innerHTML = isBest
@@ -267,12 +285,12 @@
   }
   function hangReady(msg) {
     hangState = 'ready';
-    ffCount = 0;
+    ffCount = 0; exitCount = 0; hangDiag = '';
     $('hangNum').textContent = '0.00';
     drawHangRing(0, 'idle');
     $('hangAgain').classList.add('hidden');
     $('hangHead').innerHTML = msg ? msg : '<span class="live-flag"><span class="d"></span>投げてOK</span>';
-    $('hangSub').textContent = '下に振りかぶってから投げてOK。手を離した瞬間から計測します。';
+    $('hangSub').textContent = '回転はかけず、まっすぐ上へ。手を離した瞬間から計測します。';
   }
   function drawHangRing(t, m) {
     const R = hangRing.width, cx = R/2, cy = R/2, rad = R*0.42;
@@ -375,8 +393,12 @@
   // =========================================================
   function frame(now) {
     if (mode === 'hang') {
-      const lbl = { ready: '待機中', armed: '構え検知', flying: '計測中…', result: '結果' }[hangState] || '';
-      $('hangDbg').textContent = hangLiveG.toFixed(2) + ' G · ' + lbl;
+      if (hangState === 'result' && hangDiag) {
+        $('hangDbg').textContent = hangDiag;
+      } else {
+        const lbl = { ready: '待機中', armed: '構え検知', flying: '計測中…' }[hangState] || '';
+        $('hangDbg').textContent = hangLiveG.toFixed(2) + ' G · ' + lbl;
+      }
     } else if (mode === 'angle') {
       const holding = angleState === 'play' && Math.abs(angleLive - lockCenter) <= LOCK_BAND;
       const holdFrac = holding && lockStart ? Math.min(1, (performance.now() - lockStart) / LOCK_MS) : 0;
