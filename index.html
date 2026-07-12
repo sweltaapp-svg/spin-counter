@@ -131,7 +131,7 @@
   <div class="screen" id="scr-hang">
     <div class="stage">
       <div class="gauge"><canvas id="hangRing" width="680" height="680"></canvas>
-        <div class="big"><span id="hangNum">0.00</span><span class="unit">SECONDS</span></div>
+        <div class="big"><span id="hangNum">0.00</span><span class="unit" id="hangUnit">SECONDS</span></div>
       </div>
       <div class="headline" id="hangHead">構えて… まっすぐ上へ!</div>
       <div class="sub" id="hangSub">下に振りかぶってから投げてOK。手を離した瞬間から計測します。</div>
@@ -210,71 +210,120 @@
   function save(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
 
   // =========================================================
-  //  MODE 1 — HANG TIME  (free-fall-window method)
+  //  MODE 1 — HANG TIME  (steady → countdown → gentle throw)
   // =========================================================
-  // The phone is weightless for the WHOLE flight, so hang time =
-  // the continuous span where |acc| stays near 0. We time from the
-  // moment weightlessness begins (release) to the moment it ends (catch),
-  // which is independent of how hard the catch is.
-  // A launch-spike gate first, so the downward wind-up dip can't trigger it.
-  const LAUNCH_MS2 = 1.25 * G;  // upward push spike that arms the release detector
-  const FF_MS2 = 3.5;           // below => weightless (in free fall)
-  const FF_CONFIRM = 2;         // samples to confirm release
-  const FF_EXIT_MS2 = 5.0;      // above => left free fall (caught)
-  const EXIT_CONFIRM = 2;       // samples to confirm catch
-  const LAUNCH_TIMEOUT = 1600;  // if no release after a spike, disarm
-  const HANG_MIN_MS = 150;      // shorter free-fall span = a blip, ignore
+  // Protocol enforces a clean throw so the free-fall window is unambiguous:
+  //   1) hold STILL (~1g) to start a 3-2-1-GO countdown (moving aborts it)
+  //   2) after GO, throw straight up — the release = start of weightlessness
+  //   3) reject wind-up / too-hard throws via the launch-peak G window
+  // Hang time = the continuous span the phone stays weightless.
+  const STEADY_LO = 0.80, STEADY_HI = 1.20;  // g band that counts as "held still"
+  const STEADY_MS = 500;                      // hold still this long to start countdown
+  const CD_STEP_MS = 700;                      // ms per countdown number (3,2,1)
+  const SET_TIMEOUT_MS = 4000;                 // must throw within this after GO
+  const LAUNCH_MIN_G = 1.12;                   // a real upward push must exceed this
+  const LAUNCH_MAX_G = 2.8;                     // stronger than this = wind-up / too hard
+  const FF_MS2 = 3.5;                           // below => weightless (in free fall)
+  const FF_CONFIRM = 2;                         // samples to confirm release
+  const FF_EXIT_MS2 = 5.0;                      // above => left free fall (caught)
+  const EXIT_CONFIRM = 2;                       // samples to confirm catch
+  const HANG_MIN_MS = 150;                      // shorter free-fall span = a blip, ignore
   const HANG_MAX_MS = 5000;
 
-  let hangState = 'ready';      // ready | armed | flying | result
-  let tThrow = 0, tLaunch = 0, ffStart = 0, ffCount = 0;
-  let exitStart = 0, exitCount = 0, flightMinG = 9, flightMaxG = 0;
+  let hangState = 'idle';       // idle | steady | count | set | flying | result
+  let steadyStart = 0, cdStart = 0, cdShown = -1, setStart = 0;
+  let tThrow = 0, ffStart = 0, ffCount = 0, exitStart = 0, exitCount = 0;
+  let peakLaunchG = 0, flightMinG = 9, flightMaxG = 0;
   let hangLiveG = 1, hangBest = 0, hangDiag = '';
 
   const hangRing = $('hangRing'), hctx = hangRing.getContext('2d');
+  function setHangUnit(t) { $('hangUnit').textContent = t; }
+
+  function hangBegin() {                        // start (or restart) a fresh attempt
+    hangState = 'steady'; steadyStart = 0; ffCount = 0; exitCount = 0; hangDiag = '';
+    drawHangRing(0, 'idle');
+    $('hangAgain').classList.add('hidden');
+    $('hangNum').textContent = '…'; setHangUnit('静かに構えて');
+    $('hangHead').innerHTML = '静かに構えて…';
+    $('hangSub').textContent = 'スマホを止めると 3・2・1 のカウント後に「GO」。GOでそっと真上へ。';
+  }
+  function hangReject(msg) {                     // invalid throw -> back to steady, keep msg
+    hangState = 'steady'; steadyStart = 0; ffCount = 0; exitCount = 0; peakLaunchG = 0; hangDiag = '';
+    drawHangRing(0, 'idle');
+    $('hangAgain').classList.add('hidden');
+    $('hangNum').textContent = '…'; setHangUnit('もう一度');
+    $('hangHead').innerHTML = '<span style="color:var(--amber)">' + msg + '</span>';
+    $('hangSub').textContent = 'スマホを止めると、またカウントダウンが始まります。';
+  }
 
   function hangMotion(g, now) {
     const acc = Math.hypot(g.x||0, g.y||0, g.z||0);
     const gf = acc / G;
     hangLiveG = gf;
-    if (hangState === 'ready') {
-      // wait for the upward launch (ignores the downward wind-up dip, which is
-      // LOW-g and happens BEFORE the push spike)
-      if (acc > LAUNCH_MS2) { hangState = 'armed'; tLaunch = now; ffCount = 0; }
-    } else if (hangState === 'armed') {
-      if (acc < FF_MS2) {                          // release: going weightless
+    const steady = gf >= STEADY_LO && gf <= STEADY_HI;
+
+    if (hangState === 'steady') {
+      if (steady) { if (!steadyStart) steadyStart = now; if (now - steadyStart >= STEADY_MS) { hangState = 'count'; cdStart = now; cdShown = -1; } }
+      else steadyStart = 0;
+
+    } else if (hangState === 'count') {
+      if (!steady) {                              // moved during countdown -> abort
+        hangState = 'steady'; steadyStart = 0;
+        $('hangHead').innerHTML = '動きました！静かに構え直して';
+        $('hangNum').textContent = '…'; setHangUnit('静かに構えて');
+        return;
+      }
+      const phase = Math.floor((now - cdStart) / CD_STEP_MS);   // 0,1,2 => 3,2,1 ; >=3 => GO
+      if (phase >= 3) {
+        hangState = 'set'; setStart = now; peakLaunchG = 0; ffCount = 0;
+        $('hangNum').textContent = 'GO'; setHangUnit('投げて！');
+        $('hangHead').innerHTML = '<span class="live-flag"><span class="d"></span>そっと真上へ！</span>';
+        haptic(true);
+      } else {
+        const digit = 3 - phase;
+        if (digit !== cdShown) {
+          cdShown = digit; $('hangNum').textContent = String(digit);
+          setHangUnit('カウントダウン'); $('hangHead').innerHTML = '動かないで！'; haptic();
+        }
+      }
+
+    } else if (hangState === 'set') {
+      if (gf > peakLaunchG) peakLaunchG = gf;
+      if (acc < FF_MS2) {                         // possible release (weightless)
         if (ffCount === 0) ffStart = now;
         if (++ffCount >= FF_CONFIRM) {
-          hangState = 'flying'; tThrow = ffStart;
-          exitCount = 0; flightMinG = gf; flightMaxG = gf; haptic();
+          if (peakLaunchG < LAUNCH_MIN_G) { ffCount = 0; }             // no real push yet (wind-up dip) -> wait
+          else if (peakLaunchG > LAUNCH_MAX_G) { hangReject('強く振りすぎ！ そっと真上へ'); }
+          else {                                                        // clean release
+            hangState = 'flying'; tThrow = ffStart; exitCount = 0;
+            flightMinG = gf; flightMaxG = gf; haptic();
+            $('hangNum').textContent = '…'; setHangUnit('計測中');
+          }
         }
-      } else {
-        ffCount = 0;
-        if (now - tLaunch > LAUNCH_TIMEOUT) hangState = 'ready';   // false alarm, disarm
-      }
+      } else ffCount = 0;
+      if (now - setStart > SET_TIMEOUT_MS) hangReject('時間切れ。もう一度どうぞ');
+
     } else if (hangState === 'flying') {
       if (gf < flightMinG) flightMinG = gf;
       if (gf > flightMaxG) flightMaxG = gf;
-      if (acc > FF_EXIT_MS2) {                      // leaving weightlessness = caught
+      if (acc > FF_EXIT_MS2) {                     // leaving weightlessness = caught
         if (exitCount === 0) exitStart = now;
         if (++exitCount >= EXIT_CONFIRM) {
           const air = exitStart - tThrow;
           if (air > HANG_MIN_MS) hangFinish(air);
-          else exitCount = 0;                       // too-early blip, keep flying
+          else exitCount = 0;                      // too-early blip, keep flying
         }
-      } else {
-        exitCount = 0;
-      }
-      if (now - tThrow > HANG_MAX_MS) hangReady('計測タイムアウト。もう一度どうぞ');
+      } else exitCount = 0;
+      if (now - tThrow > HANG_MAX_MS) hangReject('計測タイムアウト。もう一度');
     }
   }
   function hangFinish(airMs) {
     const t = airMs / 1000;
     hangState = 'result';
-    $('hangNum').textContent = t.toFixed(2);
+    $('hangNum').textContent = t.toFixed(2); setHangUnit('SECONDS');
     drawHangRing(t, 'result');
     haptic(true);
-    hangDiag = '空中G min' + flightMinG.toFixed(1) + '〜max' + flightMaxG.toFixed(1) + ' · ' + t.toFixed(2) + 's';
+    hangDiag = '空中G min' + flightMinG.toFixed(1) + '〜max' + flightMaxG.toFixed(1) + ' · 発射' + peakLaunchG.toFixed(1) + 'G · ' + t.toFixed(2) + 's';
     const isBest = t > hangBest;
     if (isBest) { hangBest = t; save('hang_best', hangBest); setBest('滞空ベスト', hangBest.toFixed(2) + 's'); }
     $('hangHead').innerHTML = isBest
@@ -282,15 +331,6 @@
       : '<span class="result-tag">ナイスキャッチ!</span><br>' + t.toFixed(2) + ' 秒 滞空';
     $('hangSub').textContent = 'ベストは ' + hangBest.toFixed(2) + '秒。「もう一度投げる」で連続チャレンジ。';
     $('hangAgain').classList.remove('hidden');
-  }
-  function hangReady(msg) {
-    hangState = 'ready';
-    ffCount = 0; exitCount = 0; hangDiag = '';
-    $('hangNum').textContent = '0.00';
-    drawHangRing(0, 'idle');
-    $('hangAgain').classList.add('hidden');
-    $('hangHead').innerHTML = msg ? msg : '<span class="live-flag"><span class="d"></span>投げてOK</span>';
-    $('hangSub').textContent = '回転はかけず、まっすぐ上へ。手を離した瞬間から計測します。';
   }
   function drawHangRing(t, m) {
     const R = hangRing.width, cx = R/2, cy = R/2, rad = R*0.42;
@@ -396,7 +436,7 @@
       if (hangState === 'result' && hangDiag) {
         $('hangDbg').textContent = hangDiag;
       } else {
-        const lbl = { ready: '待機中', armed: '構え検知', flying: '計測中…' }[hangState] || '';
+        const lbl = { steady: '構え待ち', count: 'カウント', set: '投げて！', flying: '計測中…' }[hangState] || '';
         $('hangDbg').textContent = hangLiveG.toFixed(2) + ' G · ' + lbl;
       }
     } else if (mode === 'angle') {
@@ -419,7 +459,7 @@
     if (!(await ensurePermission())) return permFail();
     attach(); lastMs = 0;
     setBest('滞空ベスト', hangBest > 0 ? hangBest.toFixed(2) + 's' : '–');
-    show('hang'); hangReady(); haptic();
+    show('hang'); hangBegin(); haptic();
   }
   async function enterAngle() {
     if (!(await ensurePermission())) return permFail();
@@ -434,7 +474,7 @@
 
   $('goHang').addEventListener('click', enterHang);
   $('goAngle').addEventListener('click', enterAngle);
-  $('hangAgain').addEventListener('click', () => hangReady());
+  $('hangAgain').addEventListener('click', () => hangBegin());
   $('hangBack').addEventListener('click', goHome);
   $('angleBack').addEventListener('click', goHome);
   $('angleRetry').addEventListener('click', newTarget);
